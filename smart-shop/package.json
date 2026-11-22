@@ -11,7 +11,8 @@
     "check:vendors": "node seeders/checkVendorStatus.js",
     "migrate:vendor-profiles": "node seeders/migrateVendorProfiles.js",
     "migrate:user-role": "node seeders/migrateToUserRole.js",
-    "reset:password": "node seeders/resetPassword.js"
+    "reset:password": "node seeders/resetPassword.js",
+    "cleanup:pending": "node seeders/cleanupPendingRegistrations.js"
   },
   "keywords": [],
   "author": "",

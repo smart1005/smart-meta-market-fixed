@@ -4,16 +4,22 @@ const {
   register,
   login,
   createAdmin,
-  registerVendor,
   forgotPassword,
   createSuperAdmin,
 } = require("../controllers/authController");
+const {
+  registerVendor,
+  verifyPhone,
+  resendPhoneCode,
+} = require("../controllers/registrationController");
 const { protect, restrictTo } = require("../middleware/authMiddleware");
 const validate = require("../middleware/validate");
 const {
   registerSchema,
   loginSchema,
   registerVendorSchema,
+  verifyPhoneSchema,
+  resendPhoneCodeSchema,
   createAdminSchema,
   createSuperAdminSchema,
   forgotPasswordSchema,
@@ -28,6 +34,12 @@ router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);
 
 // Vendor registration
 router.post("/register-vendor", validate(registerVendorSchema), registerVendor);
+router.post("/verify-phone", validate(verifyPhoneSchema), verifyPhone);
+router.post(
+  "/resend-phone-code",
+  validate(resendPhoneCodeSchema),
+  resendPhoneCode,
+);
 
 // Admin and super admin creation — requires an existing superAdmin
 router.post(

@@ -624,6 +624,7 @@ module.exports = {
   updateVendorProfile,
   getMyVendorProfile,
   updateVendorLocation,
+  setVendorVerified,
   getVendorProfile,
   getVendors,
   updateVendorStatus,

@@ -10,6 +10,7 @@ const { uploadPortfolio, uploadVendorProfile } = require("../config/cloudinary")
 const {
   becomeVendor,
   removeVendorProfile,
+  setVendorVerified,
   updateVendorProfile,
   updateVendorLocation,
   getVendorProfile,
@@ -41,6 +42,13 @@ router.delete(
   protect,
   restrictTo("vendor"),
   asyncHandler(removeVendorProfile),
+);
+
+router.patch(
+  "/:id/verify",
+  protect,
+  restrictTo("admin", "superAdmin"),
+  asyncHandler(setVendorVerified),
 );
 
 router.get("/", asyncHandler(getVendors));

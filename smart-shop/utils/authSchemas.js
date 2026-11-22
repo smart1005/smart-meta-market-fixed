@@ -14,11 +14,10 @@ const loginSchema = z.object({
 });
 
 const registerVendorSchema = z.object({
-
   email: z.string().email("Please enter a valid email address."),
   password: z.string().min(6, "Password must be at least 6 characters."),
   name: z.string().trim().optional(),
-  displayName: z.string().trim().min(2).max(20).optional(),
+  username: z.string().trim().min(1, "Username is required."),
   phone: z.string().trim().min(1, "Phone number is required."),
   businessName: z
     .string()
@@ -34,6 +33,18 @@ const registerVendorSchema = z.object({
     .optional(),
   state: z.string().trim().min(1, "State is required.").optional(),
   lga: z.string().trim().min(1, "LGA is required.").optional(),
+});
+
+const verifyPhoneSchema = z.object({
+  registrationToken: z.string().min(10, "registrationToken is required."),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit code."),
+});
+
+const resendPhoneCodeSchema = z.object({
+  registrationToken: z.string().min(10, "registrationToken is required."),
 });
 
 const createAdminSchema = z.object({
@@ -59,6 +70,8 @@ module.exports = {
   registerSchema,
   loginSchema,
   registerVendorSchema,
+  verifyPhoneSchema,
+  resendPhoneCodeSchema,
   createAdminSchema,
   createSuperAdminSchema,
   forgotPasswordSchema,

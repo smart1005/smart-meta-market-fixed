@@ -4,6 +4,7 @@ const { db, admin } = require("../config/firebase");
 const { buildLocationData } = require("../utils/LocationLookup");
 const { buildTrialSubscription } = require("../utils/subscription");
 const { normalizeNgPhone } = require("../utils/phone");
+const { resolvePendingAtLogin } = require("../utils/registration");
 
 // Maps common Firebase Admin SDK error codes to friendly, safe messages.
 // Returns null for anything unrecognized so the caller falls back to a
@@ -202,7 +203,13 @@ const login = async (req, res) => {
       });
     }
 
-    const userDoc = await db.collection("users").doc(uid).get();
+    let userDoc = await db.collection("users").doc(uid).get();
+
+    if (!userDoc.exists) {
+      const outcome = await resolvePendingAtLogin(uid);
+      if (outcome.respond) return res.status(outcome.status).json(outcome.body);
+      userDoc = await db.collection("users").doc(uid).get();
+    }
 
     if (!userDoc.exists) {
       return res.status(404).json({
@@ -299,7 +306,7 @@ const createAdmin = async (req, res) => {
   }
 };
 
-const registerVendor = async (req, res) => {
+const legacyRegisterVendor = async (req, res) => {
   try {
     const {
       email,
@@ -579,6 +586,7 @@ module.exports = {
   login,
   createAdmin,
   forgotPassword,
-  registerVendor,
+  createUserAtomically,
   createSuperAdmin,
+  mapFirebaseAdminErrorCode,
 };

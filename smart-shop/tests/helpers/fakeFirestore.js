@@ -32,7 +32,9 @@ const reset = (seed = {}) => {
   Object.keys(store).forEach((k) => delete store[k]);
   queries.length = 0;
   Object.entries(seed).forEach(([name, docs]) => {
-    store[name] = new Map(Object.entries(docs).map(([id, d]) => [id, { ...d }]));
+    store[name] = new Map(
+      Object.entries(docs).map(([id, d]) => [id, { ...d }]),
+    );
   });
 };
 
@@ -94,19 +96,31 @@ const match = (val, op, target) => {
   throw new Error(`fake Firestore: unsupported operator ${op}`);
 };
 
-const query = (name, state = { wheres: [], order: null, lim: null, after: null }) => ({
-  where: (f, op, v) => query(name, { ...state, wheres: [...state.wheres, [f, op, v]] }),
+const query = (
+  name,
+  state = { wheres: [], order: null, lim: null, after: null },
+) => ({
+  where: (f, op, v) =>
+    query(name, { ...state, wheres: [...state.wheres, [f, op, v]] }),
   orderBy: (f, dir = "asc") => query(name, { ...state, order: [f, dir] }),
   limit: (n) => query(name, { ...state, lim: n }),
   startAfter: (s) => query(name, { ...state, after: s.id }),
   async get() {
-    queries.push({ collection: name, wheres: state.wheres, order: state.order, limit: state.lim });
+    queries.push({
+      collection: name,
+      wheres: state.wheres,
+      order: state.order,
+      limit: state.lim,
+    });
     let rows = [...col(name).entries()].filter(([, d]) =>
       state.wheres.every(([f, op, v]) => match(d[f], op, v)),
     );
     if (state.order) {
       const [f, dir] = state.order;
-      rows.sort((a, b) => (ms(a[1][f]) > ms(b[1][f]) ? 1 : -1) * (dir === "desc" ? -1 : 1));
+      rows.sort(
+        (a, b) =>
+          (ms(a[1][f]) > ms(b[1][f]) ? 1 : -1) * (dir === "desc" ? -1 : 1),
+      );
     }
     if (state.after) {
       const i = rows.findIndex(([id]) => id === state.after);
@@ -157,6 +171,8 @@ const authMock = {
   verifyIdToken: jest.fn(),
   createUser: jest.fn(),
   deleteUser: jest.fn().mockResolvedValue(undefined),
+  getUser: jest.fn(),
+  getUserByEmail: jest.fn(),
 };
 
 const admin = {

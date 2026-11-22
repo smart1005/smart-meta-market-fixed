@@ -248,14 +248,14 @@ const handleRegister = async () => {
   if (registerInFlight) return;
   const name = document.getElementById("reg-name").value.trim();
   const email = document.getElementById("reg-email").value.trim();
-  const displayName = document.getElementById("reg-display").value.trim();
+  const username = document.getElementById("reg-username").value.trim();
   const phone = document.getElementById("reg-phone").value.trim();
   const password = document.getElementById("reg-password").value.trim();
   const passwordConfirm = document
     .getElementById("reg-password-confirm")
     .value.trim();
 
-  if (!name || !displayName || !email || !phone || !password) {
+  if (!name || !username || !email || !phone || !password) {
     return showToast("Fill in all required fields", "error");
   }
 
@@ -271,7 +271,7 @@ const handleRegister = async () => {
 
   try {
     const res = await registerVendor({
-      displayName,
+      username,
       name,
       email,
       phone,
@@ -1071,6 +1071,53 @@ const showInactiveBanner = () => {
     .getElementById("inactive-banner-cta")
     .addEventListener("click", () => switchDashTab("subscription"));
 };
+
+// ── Live availability checks on the register form ──
+const setupLiveChecks = () => {
+  const checks = [
+    { id: "reg-email", path: "email", ready: (v) => /\S+@\S+\.\S+/.test(v) },
+    { id: "reg-phone", path: "phone", ready: (v) => v.replace(/\D/g, "").length >= 10 },
+    { id: "reg-username", path: "username", ready: (v) => v.length >= 3 },
+  ];
+  checks.forEach(({ id, path, ready }) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    const note = document.createElement("small");
+    note.style.display = "block";
+    note.style.marginTop = "4px";
+    input.insertAdjacentElement("afterend", note);
+    let timer;
+    let last = "";
+    const run = async () => {
+      const value = input.value.trim();
+      if (!value || value === last || !ready(value)) return;
+      last = value;
+      try {
+        const res = await fetch(
+          `${BASE_URL}/auth/check/${path}?${path}=${encodeURIComponent(value)}`,
+        );
+        if (!res.ok) return (note.textContent = "");
+        const data = await res.json();
+        note.textContent = data.available ? "✓ Available" : `✗ ${data.message || "Not available"}`;
+        note.style.color = data.available ? "#16a34a" : "#dc2626";
+      } catch {
+        note.textContent = "";
+      }
+    };
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      note.textContent = "";
+      last = "";
+      timer = setTimeout(run, 600);
+    });
+    input.addEventListener("blur", run);
+  });
+};
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", setupLiveChecks);
+} else {
+  setupLiveChecks();
+}
 
 // expose handlers and utilities to global scope so inline `onclick` attributes work
 Object.assign(window, {

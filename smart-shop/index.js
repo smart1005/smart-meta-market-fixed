@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const express = require("express"); // Import the Express framework
 const logger = require("./utils/logger");
+require("./utils/otp").assertOtpConfig();
+
 const app = express(); // Create an instance of the Express application
 app.use(
   express.json({
@@ -63,11 +65,20 @@ const reviewRoutes = require("./routes/reviewRoutes");
 const reportRoutes = require("./routes/reportRoutes");
 const asyncHandler = require("./middleware/asyncHandler");
 const { openContact } = require("./controllers/jobController");
+const checkLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: { message: "Too many checks. Please slow down." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use("/auth/check", checkLimiter, require("./routes/checkRoutes"));
+app.use("/auth", authLimiter, authRoutes); // Use authentication routes, rate-limited
 
 app.use("/products", productRoutes); // Use product routes for handling requests to /products
 app.use("/orders", orderRoutes); // Use order routes for handling requests to /orders
 app.use("/payments", paymentRoutes); // Use payment routes for handling requests to /payments
-app.use("/auth", authLimiter, authRoutes); // Use authentication routes, rate-limited
+
 app.use("/services", serviceRoutes); // Use service routes for handling requests to /services
 app.use("/collections", collectionRoutes); // Use collection routes for handling requests to /collections
 app.use("/vendors", vendorRoutes); // Use vendor routes for handling requests to /vendors

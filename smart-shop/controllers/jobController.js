@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const { db, admin } = require("../config/firebase");
 const logger = require("../utils/logger");
 const { visibleUntilFor } = require("../utils/visibility");
+const { opaqueId } = require("../utils/opaqueId");
 
 const MAX_OPEN_JOBS = 5; // a closed job is deleted, so every existing job is open
 const CONTACT_TOKEN_MINUTES = 10;
@@ -255,13 +256,14 @@ const applyToJob = async (req, res) => {
     try {
       await db
         .collection("applications")
-        .doc(`${jobId}_${req.user.id}`)
+        .doc(opaqueId("application", jobId, req.user.id))
         .create({
           jobId,
           jobOwnerId: job.ownerId,
           jobTitle: job.title,
           applicantId: req.user.id,
-          applicantDisplayName: req.user.displayName || req.user.name || "Applicant",
+          applicantDisplayName:
+            req.user.displayName || req.user.name || "Applicant",
           storefrontId: req.user.vendorType ? req.user.id : null,
           note,
           status: "applied",
