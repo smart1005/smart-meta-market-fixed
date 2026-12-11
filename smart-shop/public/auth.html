@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in or register — Smart MetaMarket</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/pages.css" />
+  </head>
+  <body>
+    <div class="page-wrap">
+      <a class="brand" href="index.html">Smart MetaMarket</a>
+
+      <!-- LOGIN -->
+      <section id="view-login" class="card">
+        <h2>Log in</h2>
+        <p>Welcome back.</p>
+        <div id="login-msg" class="msg"></div>
+        <form id="login-form" novalidate>
+          <div class="field">
+            <label for="login-email">Email</label
+            ><input
+              class="input"
+              id="login-email"
+              type="email"
+              autocomplete="username"
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label
+            ><input
+              class="input"
+              id="login-password"
+              type="password"
+              autocomplete="current-password"
+            />
+          </div>
+          <button
+            class="btn btn-primary btn-block"
+            id="login-btn"
+            type="submit"
+          >
+            Log in
+          </button>
+        </form>
+        <div class="links">
+          <button class="linklike" data-go="forgot" type="button">
+            Forgot password?</button
+          ><br />
+          New here?
+          <button class="linklike" data-go="register" type="button">
+            Create an account
+          </button>
+        </div>
+      </section>
+
+      <!-- REGISTER -->
+      <section id="view-register" class="card" hidden>
+        <h2>Create your account</h2>
+        <p>
+          Free for 3 months. Your email and phone are never shown to other
+          people.
+        </p>
+        <div id="reg-msg" class="msg"></div>
+        <form id="register-form" novalidate>
+          <div class="field">
+            <label for="reg-name">Full name</label
+            ><input
+              class="input"
+              id="reg-name"
+              autocomplete="name"
+              maxlength="80"
+            />
+          </div>
+          <div class="field">
+            <label for="reg-username">Username (this is your public name)</label
+            ><input
+              class="input"
+              id="reg-username"
+              autocomplete="off"
+              maxlength="20"
+            /><small class="hint" id="hint-username"></small>
+          </div>
+          <div class="field">
+            <label for="reg-email">Email</label
+            ><input
+              class="input"
+              id="reg-email"
+              type="email"
+              autocomplete="email"
+            /><small class="hint" id="hint-email"></small>
+          </div>
+          <div class="field">
+            <label for="reg-phone">WhatsApp phone number</label
+            ><input
+              class="input"
+              id="reg-phone"
+              type="tel"
+              autocomplete="tel"
+              placeholder="08012345678"
+            /><small class="hint" id="hint-phone"></small>
+          </div>
+          <div class="field">
+            <label for="reg-password">Password (at least 6 characters)</label
+            ><input
+              class="input"
+              id="reg-password"
+              type="password"
+              autocomplete="new-password"
+            />
+          </div>
+          <div class="field">
+            <label for="reg-confirm">Confirm password</label
+            ><input
+              class="input"
+              id="reg-confirm"
+              type="password"
+              autocomplete="new-password"
+            />
+          </div>
+          <button class="btn btn-primary btn-block" id="reg-btn" type="submit">
+            Create account
+          </button>
+        </form>
+        <div class="links">
+          Already have an account?
+          <button class="linklike" data-go="login" type="button">Log in</button>
+        </div>
+      </section>
+
+      <!-- WHATSAPP CODE -->
+      <section id="view-code" class="card" hidden>
+        <h2>Check WhatsApp</h2>
+        <p>
+          We sent a 6-digit code to your WhatsApp number. It works for 10
+          minutes.
+        </p>
+        <div id="code-msg" class="msg"></div>
+        <form id="code-form" novalidate>
+          <div class="field">
+            <input
+              class="input code-input"
+              id="code-input"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              placeholder="••••••"
+            />
+          </div>
+          <button class="btn btn-primary btn-block" id="code-btn" type="submit">
+            Verify
+          </button>
+        </form>
+        <div class="links">
+          <button class="linklike" id="resend-btn" type="button">
+            Send a new code
+          </button>
+        </div>
+      </section>
+
+      <!-- DONE: VERIFY EMAIL -->
+      <section id="view-done" class="card" hidden>
+        <h2>One last step</h2>
+        <p id="done-text">
+          We sent a link to your email. Open it to verify your address, then log
+          in. Check your spam folder if you don't see it.
+        </p>
+        <div class="inline-actions">
+          <button class="btn btn-primary" data-go="login" type="button">
+            Go to log in
+          </button>
+        </div>
+      </section>
+
+      <!-- FORGOT PASSWORD -->
+      <section id="view-forgot" class="card" hidden>
+        <h2>Reset your password</h2>
+        <p>Enter your email and we will send you a reset link.</p>
+        <div id="forgot-msg" class="msg"></div>
+        <form id="forgot-form" novalidate>
+          <div class="field">
+            <label for="forgot-email">Email</label
+            ><input class="input" id="forgot-email" type="email" />
+          </div>
+          <button
+            class="btn btn-primary btn-block"
+            id="forgot-btn"
+            type="submit"
+          >
+            Send reset link
+          </button>
+        </form>
+        <div class="links">
+          <button class="linklike" data-go="login" type="button">
+            Back to log in
+          </button>
+        </div>
+      </section>
+    </div>
+    <div id="toast" class="toast"></div>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+  </body>
+</html>

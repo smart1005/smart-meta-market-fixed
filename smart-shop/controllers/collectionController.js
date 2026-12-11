@@ -1,5 +1,6 @@
 const { db } = require("../config/firebase");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 
 const MAX_COLLECTIONS_PER_VENDOR = 15;
 const UNCATEGORIZED_NAME = "Uncategorized";
@@ -62,7 +63,7 @@ const createCollection = async (req, res) => {
       id: collectionRef.id,
     });
   } catch (error) {
-    logger.error("Error creating collection:", error);
+    logger.error(errInfo(error), "Error creating collection");
     res.status(500).json({
       message:
         "Something went wrong creating your collection. Please try again.",
@@ -139,7 +140,7 @@ const getVendorCollections = async (req, res) => {
 
     res.status(200).json({ collections: result });
   } catch (error) {
-    logger.error("Error fetching collections:", error);
+    logger.error(errInfo(error), "Error fetching collections");
     res.status(500).json({
       message: "Unable to load collections right now. Please try again.",
     });
@@ -197,7 +198,7 @@ const deleteCollection = async (req, res) => {
 
     res.status(200).json({ message: "Collection deleted successfully" });
   } catch (error) {
-    logger.error("Error deleting collection:", error);
+    logger.error(errInfo(error), "Error deleting collection");
     res.status(500).json({
       message:
         "Something went wrong deleting your collection. Please try again.",

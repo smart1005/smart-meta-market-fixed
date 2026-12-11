@@ -82,6 +82,7 @@ app.use("/payments", paymentRoutes); // Use payment routes for handling requests
 app.use("/services", serviceRoutes); // Use service routes for handling requests to /services
 app.use("/collections", collectionRoutes); // Use collection routes for handling requests to /collections
 app.use("/vendors", vendorRoutes); // Use vendor routes for handling requests to /vendors
+app.use("/users", require("./routes/userRoutes")); // settings: name, username
 app.use("/locations", locationRoutes); // Use location routes for handling requests to /locations
 
 app.use("/vendors/:id/reviews", vendorReviewRoutes); // reviews of a vendor

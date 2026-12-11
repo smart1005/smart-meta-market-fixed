@@ -1,15 +1,24 @@
 const crypto = require("crypto");
 const { db, admin } = require("../config/firebase");
 const logger = require("../utils/logger");
-const { visibleUntilFor } = require("../utils/visibility");
+const {
+  visibleUntilFor,
+  newJobExpiry,
+  jobVisibleUntil,
+} = require("../utils/visibility");
 const { opaqueId } = require("../utils/opaqueId");
 
 const MAX_OPEN_JOBS = 5; // a closed job is deleted, so every existing job is open
 const CONTACT_TOKEN_MINUTES = 10;
 
 const now = () => admin.firestore.Timestamp.fromDate(new Date());
-const toMs = (v) => (v?.toDate ? v.toDate().getTime() : v ? new Date(v).getTime() : 0);
+const toMs = (v) =>
+  v?.toDate ? v.toDate().getTime() : v ? new Date(v).getTime() : 0;
 const isVisible = (data) => toMs(data?.visibleUntil) > Date.now();
+
+// Every new or edited job waits for an admin. Jobs saved before this existed
+// have no `moderation` field and count as approved.
+const moderationOf = (data) => data?.moderation || "approved";
 
 // What the public may see of a job: never who posted it, never a count.
 const publicJob = (id, d) => ({
@@ -48,11 +57,19 @@ const parseJobInput = (body, partial = false) => {
     out.category = category;
   }
   if (!partial || has("budget")) {
-    const amount = Number(body.budget?.amount);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) {
-      return { error: "Enter a valid budget amount." };
+    // The price is optional: no amount means "no price set" (budget: null).
+    const raw = body.budget?.amount;
+    if (raw === undefined || raw === null || raw === "") {
+      out.budget = null;
+    } else {
+      const amount = Number(raw);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) {
+        return {
+          error: "Enter a valid budget amount, or leave the price empty.",
+        };
+      }
+      out.budget = { amount, negotiable: Boolean(body.budget?.negotiable) };
     }
-    out.budget = { amount, negotiable: Boolean(body.budget?.negotiable) };
   }
   if (has("location")) {
     const location = String(body.location || "").trim();
@@ -71,7 +88,10 @@ const createJob = async (req, res) => {
     const parsed = parseJobInput(req.body);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
-    const mine = await db.collection("jobs").where("ownerId", "==", req.user.id).get();
+    const mine = await db
+      .collection("jobs")
+      .where("ownerId", "==", req.user.id)
+      .get();
     if (mine.size >= MAX_OPEN_JOBS) {
       return res.status(409).json({
         message: `You can have at most ${MAX_OPEN_JOBS} open jobs. Close one to post another.`,
@@ -82,14 +102,17 @@ const createJob = async (req, res) => {
       ownerId: req.user.id,
       ...parsed.data,
       rand: Math.random(), // for the shuffled feed later
-      visibleUntil: visibleUntilFor(req.user),
+      moderation: "pending",
+      moderationReason: null,
+      expiresAt: null,
+      visibleUntil: null, // stays hidden until an admin approves it
       createdAt: now(),
       updatedAt: now(),
     });
 
     res.status(201).json({
-      message: "Job posted.",
-      job: { id: ref.id, ...parsed.data },
+      message: "Job submitted. It will appear once an admin approves it.",
+      job: { id: ref.id, ...parsed.data, moderation: "pending" },
     });
   } catch (error) {
     logger.error({ err: error }, "Error creating job");
@@ -137,7 +160,9 @@ const getJobById = async (req, res) => {
   try {
     const snap = await db.collection("jobs").doc(req.params.id).get();
     if (!snap.exists || !isVisible(snap.data())) {
-      return res.status(404).json({ message: "This job is no longer available." });
+      return res
+        .status(404)
+        .json({ message: "This job is no longer available." });
     }
     res.status(200).json({ job: publicJob(snap.id, snap.data()) });
   } catch (error) {
@@ -149,7 +174,10 @@ const getJobById = async (req, res) => {
 // The owner's own jobs (always shown to the owner), with applicant counts.
 const getMyJobs = async (req, res) => {
   try {
-    const snap = await db.collection("jobs").where("ownerId", "==", req.user.id).get();
+    const snap = await db
+      .collection("jobs")
+      .where("ownerId", "==", req.user.id)
+      .get();
     const jobs = await Promise.all(
       snap.docs.map(async (d) => {
         const apps = await db
@@ -160,6 +188,14 @@ const getMyJobs = async (req, res) => {
         return {
           ...publicJob(d.id, d.data()),
           visible: isVisible(d.data()),
+          moderation: moderationOf(d.data()),
+          moderationReason: d.data().moderationReason || null,
+          expiresAt: d.data().expiresAt || null,
+          // approved, but its days ran out: the owner may repost it
+          expired:
+            moderationOf(d.data()) === "approved" &&
+            !!d.data().expiresAt &&
+            toMs(d.data().expiresAt) <= Date.now(),
           applicantCount: apps.size, // only the owner ever sees this
         };
       }),
@@ -193,11 +229,58 @@ const updateJob = async (req, res) => {
     const parsed = parseJobInput(req.body, true);
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
-    await snap.ref.update({ ...parsed.data, updatedAt: now() });
-    res.status(200).json({ message: "Job updated." });
+    const changed = Object.keys(parsed.data).length > 0;
+    await snap.ref.update({
+      ...parsed.data,
+      // Any edit goes back to the admin, so a job cannot be changed after approval.
+      ...(changed
+        ? {
+            moderation: "pending",
+            moderationReason: null,
+            expiresAt: null,
+            visibleUntil: null,
+          }
+        : {}),
+      updatedAt: now(),
+    });
+    res.status(200).json({
+      message: changed
+        ? "Job updated. It will appear again once an admin approves it."
+        : "Job updated.",
+    });
   } catch (error) {
     logger.error({ err: error }, "Error updating job");
     res.status(500).json({ message: "Unable to update your job right now." });
+  }
+};
+
+// Repost an approved job whose days ran out: a fresh lifetime, no new review
+// (the text is unchanged; any edit already sends it back to the admin).
+const repostJob = async (req, res) => {
+  try {
+    const snap = await loadOwnJob(req, res);
+    if (!snap) return;
+    const job = snap.data();
+    if (moderationOf(job) !== "approved") {
+      return res
+        .status(409)
+        .json({ message: "Only an approved job can be reposted." });
+    }
+    if (!job.expiresAt || toMs(job.expiresAt) > Date.now()) {
+      return res.status(409).json({ message: "This job is still live." });
+    }
+    const subUntil = visibleUntilFor(req.user);
+    const expiresAt = admin.firestore.Timestamp.fromDate(newJobExpiry());
+    await snap.ref.update({
+      expiresAt,
+      visibleUntil: jobVisibleUntil(subUntil, expiresAt),
+      repostedAt: now(),
+      updatedAt: now(),
+    });
+    res.status(200).json({ message: "Your job is live again." });
+  } catch (error) {
+    logger.error({ err: error }, "Error reposting job");
+    res.status(500).json({ message: "Unable to repost your job right now." });
   }
 };
 
@@ -206,7 +289,8 @@ const deleteJob = async (req, res) => {
   try {
     if (req.body?.confirm !== true) {
       return res.status(400).json({
-        message: "Please confirm. Closing a job permanently deletes it and its applications.",
+        message:
+          "Please confirm. Closing a job permanently deletes it and its applications.",
       });
     }
     const snap = await db.collection("jobs").doc(req.params.id).get();
@@ -215,10 +299,15 @@ const deleteJob = async (req, res) => {
     }
     const isAdmin = ["admin", "superAdmin"].includes(req.user.role);
     if (snap.data().ownerId !== req.user.id && !isAdmin) {
-      return res.status(403).json({ message: "You don't have permission to do this" });
+      return res
+        .status(403)
+        .json({ message: "You don't have permission to do this" });
     }
 
-    const apps = await db.collection("applications").where("jobId", "==", snap.id).get();
+    const apps = await db
+      .collection("applications")
+      .where("jobId", "==", snap.id)
+      .get();
     const refs = [...apps.docs.map((d) => d.ref), snap.ref];
 
     for (let i = 0; i < refs.length; i += 400) {
@@ -240,17 +329,23 @@ const applyToJob = async (req, res) => {
     const jobSnap = await db.collection("jobs").doc(jobId).get();
 
     if (!jobSnap.exists || !isVisible(jobSnap.data())) {
-      return res.status(404).json({ message: "This job is no longer available." });
+      return res
+        .status(404)
+        .json({ message: "This job is no longer available." });
     }
     const job = jobSnap.data();
 
     if (job.ownerId === req.user.id) {
-      return res.status(403).json({ message: "You can't apply to your own job." });
+      return res
+        .status(403)
+        .json({ message: "You can't apply to your own job." });
     }
 
     const note = String(req.body?.note || "").trim();
     if (note.length > 300) {
-      return res.status(400).json({ message: "Your note must be 300 characters or less." });
+      return res
+        .status(400)
+        .json({ message: "Your note must be 300 characters or less." });
     }
 
     try {
@@ -272,7 +367,9 @@ const applyToJob = async (req, res) => {
         });
     } catch (createError) {
       if (createError.code === 6) {
-        return res.status(409).json({ message: "You have already applied for this job." });
+        return res
+          .status(409)
+          .json({ message: "You have already applied for this job." });
       }
       throw createError;
     }
@@ -280,7 +377,9 @@ const applyToJob = async (req, res) => {
     res.status(201).json({ message: "Application sent.", applied: true });
   } catch (error) {
     logger.error({ err: error }, "Error applying to job");
-    res.status(500).json({ message: "Unable to send your application right now." });
+    res
+      .status(500)
+      .json({ message: "Unable to send your application right now." });
   }
 };
 
@@ -327,7 +426,9 @@ const getMyApplications = async (req, res) => {
 
     const docs = snap.docs;
     const jobSnaps = docs.length
-      ? await db.getAll(...docs.map((d) => db.collection("jobs").doc(d.data().jobId)))
+      ? await db.getAll(
+          ...docs.map((d) => db.collection("jobs").doc(d.data().jobId)),
+        )
       : [];
 
     const applications = docs
@@ -344,7 +445,9 @@ const getMyApplications = async (req, res) => {
     res.status(200).json({ applications });
   } catch (error) {
     logger.error({ err: error }, "Error loading own applications");
-    res.status(500).json({ message: "Unable to load your applications right now." });
+    res
+      .status(500)
+      .json({ message: "Unable to load your applications right now." });
   }
 };
 
@@ -356,7 +459,9 @@ const withdrawApplication = async (req, res) => {
       return res.status(404).json({ message: "Application not found." });
     }
     if (snap.data().applicantId !== req.user.id) {
-      return res.status(403).json({ message: "You don't have permission to do this" });
+      return res
+        .status(403)
+        .json({ message: "You don't have permission to do this" });
     }
     await ref.delete();
     res.status(200).json({ message: "Application withdrawn." });
@@ -379,29 +484,43 @@ const contactApplicant = async (req, res) => {
     const application = appSnap.data();
 
     if (application.jobOwnerId !== req.user.id) {
-      return res.status(403).json({ message: "You don't have permission to do this" });
+      return res
+        .status(403)
+        .json({ message: "You don't have permission to do this" });
     }
     if (!isVisible(application)) {
-      return res.status(404).json({ message: "This applicant is no longer available." });
+      return res
+        .status(404)
+        .json({ message: "This applicant is no longer available." });
     }
 
-    const applicantSnap = await db.collection("users").doc(application.applicantId).get();
-    const phone = applicantSnap.exists ? applicantSnap.data().phoneNormalized : null;
+    const applicantSnap = await db
+      .collection("users")
+      .doc(application.applicantId)
+      .get();
+    const phone = applicantSnap.exists
+      ? applicantSnap.data().phoneNormalized
+      : null;
     if (!phone) {
-      return res.status(409).json({ message: "This applicant can't be contacted right now." });
+      return res
+        .status(409)
+        .json({ message: "This applicant can't be contacted right now." });
     }
 
     const token = crypto.randomBytes(16).toString("hex");
-    await db.collection("contactTokens").doc(token).set({
-      applicationId: appSnap.id,
-      ownerId: req.user.id,
-      phone,
-      message: `Hello ${application.applicantDisplayName}, I'm contacting you about your application for "${application.jobTitle}" on Smart Meta Market.`,
-      used: false,
-      expiresAt: admin.firestore.Timestamp.fromDate(
-        new Date(Date.now() + CONTACT_TOKEN_MINUTES * 60 * 1000),
-      ),
-    });
+    await db
+      .collection("contactTokens")
+      .doc(token)
+      .set({
+        applicationId: appSnap.id,
+        ownerId: req.user.id,
+        phone,
+        message: `Hello ${application.applicantDisplayName}, I'm contacting you about your application for "${application.jobTitle}" on Smart Meta Market.`,
+        used: false,
+        expiresAt: admin.firestore.Timestamp.fromDate(
+          new Date(Date.now() + CONTACT_TOKEN_MINUTES * 60 * 1000),
+        ),
+      });
 
     await appRef.update({ status: "contacted", contactedAt: now() });
 
@@ -411,7 +530,9 @@ const contactApplicant = async (req, res) => {
     });
   } catch (error) {
     logger.error({ err: error }, "Error creating contact link");
-    res.status(500).json({ message: "Unable to open the contact link right now." });
+    res
+      .status(500)
+      .json({ message: "Unable to open the contact link right now." });
   }
 };
 
@@ -431,7 +552,8 @@ const openContact = async (req, res) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return { status: "missing" };
       const data = snap.data();
-      if (data.used || toMs(data.expiresAt) <= Date.now()) return { status: "expired" };
+      if (data.used || toMs(data.expiresAt) <= Date.now())
+        return { status: "expired" };
       tx.update(ref, { used: true });
       return { status: "ok", data };
     });
@@ -440,7 +562,11 @@ const openContact = async (req, res) => {
       return expiredPage(res, 404, "This link is not valid.");
     }
     if (outcome.status === "expired") {
-      return expiredPage(res, 410, "This link has expired. Go back and tap Contact again.");
+      return expiredPage(
+        res,
+        410,
+        "This link has expired. Go back and tap Contact again.",
+      );
     }
 
     res
@@ -456,7 +582,129 @@ const openContact = async (req, res) => {
   }
 };
 
+// ---- Admin moderation -------------------------------------------------------
+
+// The review queue: pending jobs, oldest first. Admins see who posted.
+const getPendingJobs = async (req, res) => {
+  try {
+    const pageSize = Math.min(parseInt(req.query.limit, 10) || 20, 50);
+    let query = db
+      .collection("jobs")
+      .where("moderation", "==", "pending")
+      .orderBy("createdAt", "asc")
+      .limit(pageSize + 1);
+
+    if (req.query.cursor) {
+      const cursorDoc = await db.collection("jobs").doc(req.query.cursor).get();
+      if (cursorDoc.exists) query = query.startAfter(cursorDoc);
+    }
+
+    const snap = await query.get();
+    let docs = snap.docs;
+    let nextCursor = null;
+    if (docs.length > pageSize) {
+      docs = docs.slice(0, pageSize);
+      nextCursor = docs[docs.length - 1].id;
+    }
+
+    const jobs = await Promise.all(
+      docs.map(async (d) => {
+        const data = d.data();
+        const owner = await db.collection("users").doc(data.ownerId).get();
+        const o = owner.exists ? owner.data() : {};
+        return {
+          ...publicJob(d.id, data),
+          ownerId: data.ownerId,
+          ownerUsername: o.username || null,
+          ownerName: o.name || null,
+        };
+      }),
+    );
+    res.status(200).json({ jobs, nextCursor });
+  } catch (error) {
+    logger.error({ err: error }, "Error loading pending jobs");
+    res.status(500).json({ message: "Unable to load pending jobs right now." });
+  }
+};
+
+// Approve or reject a job. A reason is optional; if given, the poster sees it.
+// Rejecting an already-approved job takes it down.
+const reviewJob = async (req, res) => {
+  try {
+    const decision = req.body?.decision;
+    if (!["approve", "reject"].includes(decision)) {
+      return res
+        .status(400)
+        .json({ message: "decision must be 'approve' or 'reject'." });
+    }
+    const reason = String(req.body?.reason || "").trim();
+    if (reason.length > 200) {
+      return res
+        .status(400)
+        .json({ message: "The reason must be 200 characters or less." });
+    }
+
+    const snap = await db.collection("jobs").doc(req.params.id).get();
+    if (!snap.exists)
+      return res.status(404).json({ message: "Job not found." });
+    const job = snap.data();
+    const target = decision === "approve" ? "approved" : "rejected";
+    if (moderationOf(job) === target) {
+      return res
+        .status(409)
+        .json({ message: `This job is already ${target}.` });
+    }
+
+    let update;
+    if (decision === "approve") {
+      // Goes live now if the poster is subscribed; otherwise it goes live when they pay.
+      // The job lives for JOB_LIFETIME_DAYS (default 5). If the owner is not
+      // subscribed it stays hidden and its clock starts when they subscribe.
+      const owner = await db.collection("users").doc(job.ownerId).get();
+      const subUntil = owner.exists ? visibleUntilFor(owner.data()) : null;
+      const expiresAt = subUntil
+        ? admin.firestore.Timestamp.fromDate(newJobExpiry())
+        : null;
+      update = {
+        moderation: "approved",
+        moderationReason: null,
+        expiresAt,
+        visibleUntil: jobVisibleUntil(subUntil, expiresAt),
+      };
+    } else {
+      update = {
+        moderation: "rejected",
+        moderationReason: reason || null,
+        expiresAt: null,
+        visibleUntil: null,
+      };
+    }
+
+    await snap.ref.update({
+      ...update,
+      reviewedBy: req.user.id,
+      reviewedAt: now(),
+      updatedAt: now(),
+    });
+    await db.collection("adminActions").add({
+      type: "job_review",
+      jobId: snap.id,
+      decision,
+      adminId: req.user.id,
+      createdAt: now(),
+    });
+
+    res.status(200).json({ message: `Job ${target}.` });
+  } catch (error) {
+    logger.error({ err: error }, "Error reviewing job");
+    res.status(500).json({ message: "Unable to review this job right now." });
+  }
+};
+
 module.exports = {
+  getPendingJobs,
+  reviewJob,
+  repostJob,
   createJob,
   getJobs,
   getJobById,

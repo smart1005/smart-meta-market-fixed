@@ -1,5 +1,6 @@
 const { db } = require("../config/firebase");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 const cloudinary = require("cloudinary").v2;
 const { validateProductPayload } = require("../utils/validators");
 const { visibleUntilFor } = require("../utils/visibility");
@@ -19,7 +20,7 @@ const deleteCloudinaryImage = async (publicId) => {
   try {
     await cloudinary.uploader.destroy(publicId);
   } catch (error) {
-    logger.error("Error deleting image from Cloudinary:", error.message);
+    logger.error({ detail: error.message }, "Error deleting image from Cloudinary");
   }
 };
 
@@ -166,7 +167,7 @@ const addProduct = async (req, res) => {
       collectionId: collection.id,
     });
   } catch (error) {
-    logger.error("Error adding product:", error);
+    logger.error(errInfo(error), "Error adding product");
     res.status(500).json({
       message: "Something went wrong adding your product. Please try again.",
     });
@@ -212,7 +213,7 @@ const getProducts = async (req, res) => {
 
     res.status(200).json({ products, nextCursor });
   } catch (error) {
-    logger.error("Error fetching products:", error);
+    logger.error(errInfo(error), "Error fetching products");
     res.status(500).json({
       message: "Unable to load products right now. Please try again.",
     });
@@ -228,7 +229,7 @@ const getProductById = async (req, res) => {
     }
     res.status(200).json({ id: doc.id, ...doc.data() });
   } catch (error) {
-    logger.error("Error fetching product:", error);
+    logger.error(errInfo(error), "Error fetching product");
     res.status(500).json({
       message: "Unable to load this product right now. Please try again.",
     });
@@ -308,7 +309,7 @@ const updateProduct = async (req, res) => {
       .update({ ...updateData, imageUrl, imageUrls: nextImageUrls });
     res.status(200).json({ message: "Product updated successfully" });
   } catch (error) {
-    logger.error("Error updating product:", error);
+    logger.error(errInfo(error), "Error updating product");
     res.status(500).json({
       message: "Something went wrong updating your product. Please try again.",
     });
@@ -345,7 +346,7 @@ const deleteProduct = async (req, res) => {
     await db.collection("products").doc(id).delete();
     res.status(200).json({ message: "Product deleted successfully" });
   } catch (error) {
-    logger.error("Error deleting product:", error);
+    logger.error(errInfo(error), "Error deleting product");
     res.status(500).json({
       message: "Something went wrong deleting your product. Please try again.",
     });

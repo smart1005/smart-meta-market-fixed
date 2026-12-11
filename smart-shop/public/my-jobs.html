@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Posted Jobs | Smart MetaMarket</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/pages.css" />
+  </head>
+  <body data-page="myjobs">
+    <div class="page-wrap wide">
+      <nav class="topbar"><a class="brand" href="index.html" style="margin:0">Smart MetaMarket</a><div class="navbar-links"><a class="btn btn-outline btn-sm" href="browse.html">Market</a><a class="btn btn-outline btn-sm" href="jobs.html">Jobs</a><a class="btn btn-outline btn-sm" href="dashboard.html">My account</a></div></nav>
+      <div class="topbar"><h1>My Posted Jobs</h1><div class="inline-actions" style="margin:0"><a class="btn btn-outline btn-sm" href="my-applications.html">My Job Applications</a><button class="btn btn-primary btn-sm" id="new-job-btn" type="button">Post a job</button></div></div>
+      <div id="page-msg" class="msg"></div>
+      <section class="card section" id="form-card" hidden>
+        <h3 id="form-title">Post a job</h3>
+        <div id="edit-warning" class="msg info" hidden>Editing a job sends it back to the admin for approval, and it will be hidden until it is approved again.</div>
+        <div class="field"><label for="j-title">Job title</label><input class="input" id="j-title" maxlength="100" /></div>
+        <div class="field"><label for="j-description">Describe the job (10 to 2000 characters)</label><textarea class="input" id="j-description" maxlength="2000"></textarea></div>
+        <div class="field"><label for="j-category">Category</label><select class="input" id="j-category"><option value="">Choose a category</option></select></div>
+        <div class="field"><label for="j-amount">Price in naira (optional)</label><input class="input" id="j-amount" type="number" min="0" inputmode="numeric" /></div>
+        <div class="field"><label class="check"><input type="checkbox" id="j-negotiable" /> The price is negotiable</label></div>
+        <div class="field"><label for="j-location">Location (optional, for example Lagos, Online, Remote)</label><input class="input" id="j-location" maxlength="150" /></div>
+        <div id="form-msg" class="msg"></div>
+        <div class="inline-actions"><button class="btn btn-primary" id="save-job" type="button">Submit job</button><button class="btn btn-outline" id="cancel-job" type="button">Cancel</button></div>
+      </section>
+      <div id="list"><p class="empty">Loading...</p></div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <script src="js/api.js"></script>
+    <script src="js/myjobs.js"></script>
+  </body>
+</html>

@@ -74,12 +74,14 @@ const handleAdminLogout = () => {
 
 // ── Switch Tabs ──
 const switchAdminTab = (tab) => {
-  const tabs = ["overview", "vendors", "products", "services"];
+  const tabs = ["overview", "vendors", "products", "services", "jobs", "reports"];
   tabs.forEach((t) => {
     document.getElementById(`admin-${t}`).style.display =
       t === tab ? "block" : "none";
     document.getElementById(`atab-${t}`).classList.toggle("active", t === tab);
   });
+  if (tab === "jobs") loadPendingJobs();
+  if (tab === "reports") loadReports();
 };
 
 // ── Load All Data ──
@@ -181,6 +183,10 @@ const renderVendors = (vendors) => {
               class="btn btn-outline btn-sm" style="font-size:0.75rem; padding:4px 10px;">
               View
             </a>
+            <button class="btn btn-outline btn-sm" style="font-size:0.75rem; padding:4px 10px;"
+              onclick="handleVerify('${vendor.id}', ${vendor.verified ? "false" : "true"})">
+              ${vendor.verified ? "Remove badge" : "Verify"}
+            </button>
             ${
               vendor.subscriptionStatus !== "active"
                 ? `

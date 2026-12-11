@@ -272,9 +272,46 @@
         <button id="atab-services" class="dash-tab" onclick="switchAdminTab('services')">
           Services
         </button>
+        <button id="atab-jobs" class="dash-tab" onclick="switchAdminTab('jobs')">
+          Jobs to approve <span id="jobs-badge"></span>
+        </button>
+        <button id="atab-reports" class="dash-tab" onclick="switchAdminTab('reports')">
+          Reports
+        </button>
       </div>
 
       <div class="dashboard-content">
+        <!-- Jobs waiting for approval -->
+        <div id="admin-jobs" style="display: none">
+          <div id="jobs-msg" class="msg"></div>
+          <div id="pending-jobs"></div>
+          <div style="text-align:center"><button class="btn btn-outline" id="jobs-more" type="button" style="display:none" onclick="loadPendingJobs(true)">See more</button></div>
+        </div>
+
+        <!-- Reports -->
+        <div id="admin-reports" style="display: none">
+          <div class="search-bar" style="display:flex; gap:8px; flex-wrap:wrap">
+            <select class="input" id="report-status" onchange="loadReports()" style="max-width:200px">
+              <option value="open">Open</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="actioned">Actioned</option>
+              <option value="dismissed">Dismissed</option>
+              <option value="">All</option>
+            </select>
+            <select class="input" id="report-type" onchange="loadReports()" style="max-width:200px">
+              <option value="">All types</option>
+              <option value="vendor">Vendors</option>
+              <option value="job">Jobs</option>
+              <option value="review">Reviews</option>
+              <option value="product">Products</option>
+              <option value="service">Services</option>
+            </select>
+          </div>
+          <div id="reports-msg" class="msg"></div>
+          <div id="reports-list"></div>
+          <div style="text-align:center"><button class="btn btn-outline" id="reports-more" type="button" style="display:none" onclick="loadReports(true)">See more</button></div>
+        </div>
+
         <!-- Overview -->
         <div id="admin-overview">
           <div class="stat-grid">
@@ -393,5 +430,6 @@
 
     <script src="js/api.js"></script>
     <script src="js/admin.js"></script>
+    <script src="js/admin-moderation.js"></script>
   </body>
 </html>

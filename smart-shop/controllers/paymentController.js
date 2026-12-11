@@ -1,6 +1,7 @@
 const axios = require("axios");
 const crypto = require("crypto");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 const { db, admin } = require("../config/firebase");
 const { syncOwnerVisibilityFromAccount } = require("../utils/visibility");
 
@@ -138,6 +139,16 @@ const initializeSubscription = async (req, res) => {
         .json({ message: "Plan must be 'monthly' or 'yearly'" });
     }
 
+    // Flutterwave needs a full web address to send the customer back to.
+    if (!/^https?:\/\/[^/\s]+/.test(process.env.BASE_URL || "")) {
+      logger.error(
+        "BASE_URL is missing or not a full address (e.g. http://localhost:3000). Payments cannot start.",
+      );
+      return res.status(500).json({
+        message: "Payments are not set up yet. Please contact support.",
+      });
+    }
+
     const selectedPlan = PLANS[plan];
     const txRef = generateTxRef(vendorId);
 
@@ -165,7 +176,7 @@ const initializeSubscription = async (req, res) => {
 
     const flwData = response?.data?.data;
     if (!flwData?.link) {
-      logger.error("Invalid Flutterwave initialize response:", response?.data);
+      logger.error({ detail: response?.data }, "Invalid Flutterwave initialize response");
       return res.status(502).json({
         message: "Unable to start payment right now. Please try again.",
       });
@@ -191,7 +202,7 @@ const initializeSubscription = async (req, res) => {
       amount: selectedPlan.amount,
     });
   } catch (error) {
-    logger.error("Error initializing subscription:", error);
+    logger.error(errInfo(error), "Error initializing subscription");
     res.status(500).json({
       message: "Something went wrong starting your payment. Please try again.",
     });
@@ -214,7 +225,7 @@ const verifySubscription = async (req, res) => {
 
     const flwData = response?.data?.data;
     if (!flwData) {
-      logger.error("Invalid Flutterwave verify response:", response?.data);
+      logger.error({ detail: response?.data }, "Invalid Flutterwave verify response");
       return res.status(502).json({
         message: "Unable to verify payment right now. Please try again.",
       });
@@ -277,7 +288,7 @@ const verifySubscription = async (req, res) => {
       newExpiry: result.newExpiry,
     });
   } catch (error) {
-    logger.error("Error verifying subscription:", error);
+    logger.error(errInfo(error), "Error verifying subscription");
     res.status(500).json({
       message:
         "Something went wrong verifying your payment. Please contact support if you were charged.",
@@ -337,7 +348,7 @@ const callbackSubscription = async (req, res) => {
         txRef: tx_ref,
       });
     } catch (err) {
-      logger.error("Error applying subscription payment in callback:", err);
+      logger.error(errInfo(err), "Error applying subscription payment in callback");
       return res.redirect(
         `${process.env.BASE_URL}/dashboard.html?payment=failed`,
       );
@@ -349,7 +360,7 @@ const callbackSubscription = async (req, res) => {
       `${process.env.BASE_URL}/dashboard.html?payment=success`,
     );
   } catch (error) {
-    logger.error("Error in payment callback:", error);
+    logger.error(errInfo(error), "Error in payment callback");
     return res.redirect(
       `${process.env.BASE_URL}/dashboard.html?payment=failed`,
     );
@@ -460,7 +471,7 @@ const flutterwaveWebhook = async (req, res) => {
     // Always acknowledge receipt so Flutterwave doesn't retry unnecessarily.
     return res.sendStatus(200);
   } catch (error) {
-    logger.error("Error handling Flutterwave webhook:", error);
+    logger.error(errInfo(error), "Error handling Flutterwave webhook");
     return res.sendStatus(500);
   }
 };

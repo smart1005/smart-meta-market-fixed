@@ -1,8 +1,10 @@
 const { db } = require("../config/firebase");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 const cloudinary = require("cloudinary").v2;
 const { validateServicePayload } = require("../utils/validators");
 const { visibleUntilFor } = require("../utils/visibility");
+const { deleteImages } = require("../utils/cloudinaryCleanup");
 
 const extractPublicIdFromUrl = (url) => {
   if (!url || typeof url !== "string") return null;
@@ -18,7 +20,7 @@ const deleteCloudinaryImage = async (publicId) => {
   try {
     await cloudinary.uploader.destroy(publicId);
   } catch (error) {
-    logger.error("Error deleting image from Cloudinary:", error.message);
+    logger.error({ detail: error.message }, "Error deleting image from Cloudinary");
   }
 };
 
@@ -100,7 +102,7 @@ const addService = async (req, res) => {
           computedCategory = snapshot.docs[0].data().category;
         }
       } catch (err) {
-        logger.error("Error fetching job title category:", err.message);
+        logger.error({ detail: err.message }, "Error fetching job title category");
       }
     }
 
@@ -135,7 +137,7 @@ const addService = async (req, res) => {
       id: serviceRef.id,
     });
   } catch (error) {
-    logger.error("Error adding service:", error);
+    logger.error(errInfo(error), "Error adding service");
     res.status(500).json({
       message: "Something went wrong adding your service. Please try again.",
     });
@@ -181,7 +183,7 @@ const getServices = async (req, res) => {
 
     res.status(200).json({ services, nextCursor });
   } catch (error) {
-    logger.error("Error fetching services:", error);
+    logger.error(errInfo(error), "Error fetching services");
     res.status(500).json({
       message: "Unable to load services right now. Please try again.",
     });
@@ -198,7 +200,7 @@ const getServiceById = async (req, res) => {
 
     res.status(200).json({ id: doc.id, ...doc.data() });
   } catch (error) {
-    logger.error("Error fetching service:", error);
+    logger.error(errInfo(error), "Error fetching service");
     res.status(500).json({
       message: "Unable to load this service right now. Please try again.",
     });
@@ -260,9 +262,17 @@ const updateService = async (req, res) => {
     }
 
     await db.collection("services").doc(id).update(updates);
+
+    // new pictures replace the old ones, so remove the old ones from Cloudinary
+    if (uploadedUrls.length > 0) {
+      const oldUrls =
+        service.imageUrls || (service.imageUrl ? [service.imageUrl] : []);
+      await deleteImages(oldUrls);
+    }
+
     res.status(200).json({ message: "Service updated successfully" });
   } catch (error) {
-    logger.error("Error updating service:", error);
+    logger.error(errInfo(error), "Error updating service");
     res.status(500).json({
       message: "Something went wrong updating your service. Please try again.",
     });
@@ -299,7 +309,7 @@ const deleteService = async (req, res) => {
     await db.collection("services").doc(id).delete();
     res.status(200).json({ message: "Service deleted successfully" });
   } catch (error) {
-    logger.error("Error deleting service:", error);
+    logger.error(errInfo(error), "Error deleting service");
     res.status(500).json({
       message: "Something went wrong deleting your service. Please try again.",
     });
@@ -315,7 +325,7 @@ const getJobTitles = async (req, res) => {
     }));
     res.status(200).json({ jobTitles });
   } catch (error) {
-    logger.error("Error fetching job titles:", error);
+    logger.error(errInfo(error), "Error fetching job titles");
     res.status(500).json({
       message: "Unable to load job titles right now. Please try again.",
     });
@@ -329,5 +339,4 @@ module.exports = {
   updateService,
   deleteService,
   getJobTitles,
-  visibleUntilFor,
 };

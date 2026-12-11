@@ -1,12 +1,13 @@
 const { getStatesList, getLgasForState } = require("../utils/LocationLookup");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 
 const getStates = (req, res) => {
   try {
     const states = getStatesList();
     res.status(200).json({ states });
   } catch (error) {
-    logger.error("Error fetching states:", error);
+    logger.error(errInfo(error), "Error fetching states");
     res.status(500).json({
       message: "Unable to load states right now. Please try again.",
     });
@@ -25,7 +26,7 @@ const getLgas = (req, res) => {
     }
     res.status(200).json({ lgas });
   } catch (error) {
-    logger.error("Error fetching LGAs:", error);
+    logger.error(errInfo(error), "Error fetching LGAs");
     res.status(500).json({
       message: "Unable to load LGAs right now. Please try again.",
     });

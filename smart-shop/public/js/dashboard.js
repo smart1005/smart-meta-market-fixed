@@ -20,14 +20,11 @@ const checkAuth = async () => {
   const token = getToken();
   const user = getUser();
 
-  if (!token || !user) {
-    showAuthSection();
-    return;
-  }
-
-  if (user.role !== "user") {
-    showToast("Please log in as a user to access the dashboard", "error");
-    showAuthSection();
+  // Login and registration now live on auth.html
+  if (!token || !user || user.role !== "user") {
+    removeToken();
+    removeUser();
+    window.location.replace("auth.html");
     return;
   }
 
@@ -55,13 +52,14 @@ const showAuthSection = () => {
 
 // ── Show Dashboard ──
 const showDashboard = async () => {
-  document.getElementById("auth-section").style.display = "none";
-  document.getElementById("dashboard-section").style.display = "block";
-
+  // The dashboard stays hidden until we know who this is (vendor or plain
+  // member), so vendor-only parts never flash on screen.
   const profileRes = await getMyVendorProfile();
   if (!profileRes.ok || !profileRes.account) {
     showToast(profileRes.message || "Unable to load your account", "error");
-    showAuthSection();
+    removeToken();
+    removeUser();
+    setTimeout(() => window.location.replace("auth.html"), 1500);
     return;
   }
 
@@ -99,6 +97,27 @@ const showDashboard = async () => {
   show("stat-card-services", vendorType === "service");
   show("stat-card-portfolio", isVendor);
   show("dtab-profile", isVendor);
+
+  // Plain members land on a short profile; vendors keep their business overview
+  const storefrontLink = document.getElementById("drawer-storefront");
+  if (storefrontLink) storefrontLink.href = `vendor.html?id=${currentUser.id}`;
+  show("drawer-storefront", isVendor);
+  show("member-overview", !isVendor);
+  show("vendor-overview", isVendor);
+  show("drawer-become", !isVendor);
+  if (!isVendor) {
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setText("mo-name", currentAccount.name || "Welcome");
+    setText("mo-username", currentAccount.username ? `@${currentAccount.username}` : "");
+    setText("mo-phone", currentAccount.phone ? `📱 ${currentAccount.phone}` : "");
+    setText("mo-email", currentAccount.email ? `✉️ ${currentAccount.email}` : "");
+  }
+
+  document.getElementById("auth-section").style.display = "none";
+  document.getElementById("dashboard-section").style.display = "block";
 
   if (currentAccount.subscriptionStatus !== "active") {
     showInactiveBanner();
@@ -195,7 +214,13 @@ const loadDashboardData = async () => {
 };
 
 // ── Switch Dashboard Tab ──
+const toggleDrawer = (open) => {
+  document.getElementById("drawer").classList.toggle("open", open);
+  document.getElementById("drawer-overlay").classList.toggle("open", open);
+};
+
 const switchDashTab = (tab) => {
+  toggleDrawer(false);
   const tabs = ["overview", "products", "services", "profile", "subscription"];
   tabs.forEach((t) => {
     document.getElementById(`dash-${t}`).style.display =
@@ -1122,6 +1147,7 @@ if (document.readyState === "loading") {
 // expose handlers and utilities to global scope so inline `onclick` attributes work
 Object.assign(window, {
   switchDashTab,
+  toggleDrawer,
   openModal,
   closeModal,
   handleLogin,

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jobs | Smart MetaMarket</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/pages.css" />
+  </head>
+  <body data-page="board">
+    <div class="page-wrap wide">
+      <nav class="topbar"><a class="brand" href="index.html" style="margin:0">Smart MetaMarket</a><div class="navbar-links"><a class="btn btn-outline btn-sm" href="browse.html">Market</a><a class="btn btn-outline btn-sm" href="jobs.html">Jobs</a><a class="btn btn-outline btn-sm" href="dashboard.html">My account</a></div></nav>
+      <h1 style="margin-bottom:6px">Jobs</h1>
+      <p style="margin-bottom:16px">People looking for someone to do a job. Apply to the ones that fit you.</p>
+      <div class="filter-row">
+        <input class="input" id="job-search" type="search" placeholder="Search jobs" autocomplete="off" />
+        <a class="btn btn-primary btn-sm" href="my-jobs.html">Post a job</a>
+      </div>
+      <div id="list"><p class="empty">Loading jobs...</p></div>
+      <div class="inline-actions" style="justify-content:center"><button class="btn btn-outline" id="more-btn" type="button" hidden>See more</button></div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <script src="js/api.js"></script>
+    <script src="js/jobs.js"></script>
+  </body>
+</html>

@@ -199,6 +199,8 @@ describe("badge resets when the vendor profile is removed", () => {
     });
     expect(removed.code).toBe(200);
     expect(fake.store.vendorProfiles.has("v1")).toBe(false);
+    // skip the 10-day wait before becoming a vendor again
+    fake.store.users.get("v1").lastVendorRemovedAt = fake.daysFromNow(-11);
 
     const again = await call(becomeVendor, {
       user: owner,

@@ -167,11 +167,52 @@ describe("removeVendorProfile", () => {
   test("after removal the user can become the OTHER type", async () => {
     seed();
     await call(removeVendorProfile, { user: user(), body: { confirm: true } });
+    // skip the 10-day wait (covered in its own tests below)
+    fake.store.users.get("u1").lastVendorRemovedAt = fake.daysFromNow(-11);
     const res = await call(becomeVendor, {
       user: user(),
       body: body({ vendorType: "service" }),
     });
     expect(res.code).toBe(201);
     expect(fake.store.vendorProfiles.get("u1").vendorType).toBe("service");
+  });
+});
+
+describe("vendor cooldown (10 days)", () => {
+  test("removing a profile starts the wait, and becoming a vendor is refused during it", async () => {
+    await call(becomeVendor, { user: user(), body: body() });
+    const removed = await call(removeVendorProfile, {
+      user: user(),
+      body: { confirm: true },
+    });
+    expect(removed.code).toBe(200);
+    expect(fake.store.users.get("u1").lastVendorRemovedAt).toBeTruthy();
+
+    const again = await call(becomeVendor, { user: user(), body: body() });
+    expect(again.code).toBe(409);
+    expect(again.body).toMatchObject({ code: "VENDOR_COOLDOWN", daysLeft: 10 });
+    expect(fake.store.vendorProfiles.size).toBe(0);
+  });
+
+  test("allowed again after 10 days, and days left count down", async () => {
+    fake.store.users.set("u1", {
+      role: "user",
+      lastVendorRemovedAt: fake.daysFromNow(-7),
+    });
+    const early = await call(becomeVendor, { user: user(), body: body() });
+    expect(early.code).toBe(409);
+    expect(early.body.daysLeft).toBe(3);
+
+    fake.store.users.set("u1", {
+      role: "user",
+      lastVendorRemovedAt: fake.daysFromNow(-10.01),
+    });
+    const ok = await call(becomeVendor, { user: user(), body: body() });
+    expect(ok.code).toBe(201);
+  });
+
+  test("someone who never removed a profile is not held back", async () => {
+    const ok = await call(becomeVendor, { user: user(), body: body() });
+    expect(ok.code).toBe(201);
   });
 });

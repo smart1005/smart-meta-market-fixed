@@ -244,7 +244,7 @@ describe("the whole story: registration to job to contact to expiry to payment",
     worker = "uid2";
   });
 
-  const postJob = () =>
+  const submitJob = () =>
     call(jobs.createJob, {
       user: asUser(poster),
       body: {
@@ -255,6 +255,57 @@ describe("the whole story: registration to job to contact to expiry to payment",
         budget: { amount: 15000, negotiable: true },
       },
     });
+  // posts a job and has an admin approve it, like the real flow
+  const postJob = async () => {
+    const res = await submitJob();
+    if (res.code === 201) {
+      await call(jobs.reviewJob, {
+        user: admin,
+        params: { id: res.body.job.id },
+        body: { decision: "approve" },
+      });
+    }
+    return res;
+  };
+
+  test("a new job stays hidden and cannot be applied to until the admin approves it", async () => {
+    const posted = await submitJob();
+    const jobId = posted.body.job.id;
+    expect(posted.body.job.moderation).toBe("pending");
+    expect((await call(jobs.getJobs, {})).body.jobs).toEqual([]);
+    expect(
+      (
+        await call(jobs.applyToJob, {
+          user: asUser(worker),
+          params: { id: jobId },
+          body: {},
+        })
+      ).code,
+    ).not.toBe(201);
+
+    expect(
+      (await call(jobs.getPendingJobs, { user: admin })).body.jobs.map(
+        (j) => j.id,
+      ),
+    ).toEqual([jobId]);
+    await call(jobs.reviewJob, {
+      user: admin,
+      params: { id: jobId },
+      body: { decision: "approve" },
+    });
+    expect((await call(jobs.getJobs, {})).body.jobs.map((j) => j.id)).toEqual([
+      jobId,
+    ]);
+    expect(
+      (
+        await call(jobs.applyToJob, {
+          user: asUser(worker),
+          params: { id: jobId },
+          body: {},
+        })
+      ).code,
+    ).toBe(201);
+  });
 
   test("new accounts start on a 90 day trial, with one account per phone number", async () => {
     const u = fake.store.users.get(poster);
@@ -533,6 +584,8 @@ describe("the whole story: registration to job to contact to expiry to payment",
         })
       ).code,
     ).toBe(200);
+    // skip the 10-day wait before becoming a vendor again
+    fake.store.users.get(worker).lastVendorRemovedAt = fake.daysFromNow(-11);
     const again = await call(vendors.becomeVendor, {
       user: asUser(worker),
       body: {

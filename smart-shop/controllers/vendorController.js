@@ -1,5 +1,6 @@
 const { db, admin } = require("../config/firebase");
 const logger = require("../utils/logger");
+const { errInfo } = require("../utils/errorInfo");
 const cloudinary = require("cloudinary").v2;
 const { buildLocationData } = require("../utils/LocationLookup");
 const {
@@ -11,6 +12,22 @@ const {
   visibleUntilFor,
 } = require("../utils/visibility");
 const { clearVendorTypeCache } = require("../middleware/authMiddleware");
+const { deleteImages } = require("../utils/cloudinaryCleanup");
+
+// After removing a vendor profile (which deletes its reviews) a person must
+// wait before becoming a vendor again, so bad reviews cannot be laundered.
+const vendorCooldownDays = () => {
+  const n = Number(process.env.VENDOR_COOLDOWN_DAYS);
+  return Number.isFinite(n) && n >= 0 ? n : 10;
+};
+const cooldownEnd = (removedAt) => {
+  const t = removedAt?.toDate
+    ? removedAt.toDate().getTime()
+    : removedAt
+      ? new Date(removedAt).getTime()
+      : 0;
+  return t ? new Date(t + vendorCooldownDays() * 86400000) : null;
+};
 
 const MAX_PORTFOLIO_IMAGES = 10;
 const MAX_CERTIFICATION_IMAGES = 5;
@@ -34,7 +51,7 @@ const deleteCloudinaryImage = async (publicId) => {
   try {
     await cloudinary.uploader.destroy(publicId);
   } catch (error) {
-    logger.error("Error deleting image from Cloudinary:", error.message);
+    logger.error({ detail: error.message }, "Error deleting image from Cloudinary");
   }
 };
 
@@ -127,7 +144,7 @@ const updateVendorProfile = async (req, res) => {
       message: "Profile updated successfully",
     });
   } catch (error) {
-    logger.error("Error updating vendor profile:", error);
+    logger.error(errInfo(error), "Error updating vendor profile");
     res.status(500).json({
       message: "Something went wrong updating your profile. Please try again.",
     });
@@ -160,7 +177,7 @@ const updateVendorLocation = async (req, res) => {
       location: locationData,
     });
   } catch (error) {
-    logger.error("Error updating vendor location:", error);
+    logger.error(errInfo(error), "Error updating vendor location");
     res.status(500).json({
       message: "Something went wrong updating your location. Please try again.",
     });
@@ -195,7 +212,7 @@ const getVendorProfile = async (req, res) => {
       vendor: { id, ...publicUser, ...publicVendorProfile },
     });
   } catch (error) {
-    logger.error("Error fetching vendor profile:", error);
+    logger.error(errInfo(error), "Error fetching vendor profile");
     res.status(500).json({
       message:
         "Unable to load this vendor's profile right now. Please try again.",
@@ -253,7 +270,7 @@ const getVendors = async (req, res) => {
 
     res.status(200).json({ vendors, nextCursor });
   } catch (error) {
-    logger.error("Error fetching vendors:", error);
+    logger.error(errInfo(error), "Error fetching vendors");
     res.status(500).json({
       message: "Unable to load vendors right now. Please try again.",
     });
@@ -288,7 +305,7 @@ const updateVendorStatus = async (req, res) => {
       .status(200)
       .json({ message: `Vendor status updated to ${subscriptionStatus}` });
   } catch (error) {
-    logger.error("Error updating vendor status:", error);
+    logger.error(errInfo(error), "Error updating vendor status");
     res.status(500).json({
       message: "Something went wrong updating vendor status. Please try again.",
     });
@@ -336,7 +353,7 @@ const addPortfolioImages = async (req, res) => {
       images: imageUrls,
     });
   } catch (error) {
-    logger.error("Error uploading portfolio images:", error);
+    logger.error(errInfo(error), "Error uploading portfolio images");
     res.status(500).json({
       message: "Something went wrong uploading your images. Please try again.",
     });
@@ -378,7 +395,7 @@ const removePortfolioImage = async (req, res) => {
       portfolioImages: updatedImages,
     });
   } catch (error) {
-    logger.error("Error removing portfolio image:", error);
+    logger.error(errInfo(error), "Error removing portfolio image");
     res.status(500).json({
       message: "Something went wrong removing that image. Please try again.",
     });
@@ -452,6 +469,11 @@ const getMyVendorProfile = async (req, res) => {
       account: { id, ...account },
       // null when they haven't become a vendor yet
       vendor: profile ? { id, ...account, ...profile } : null,
+      // null = free to become a vendor; a date = wait until then
+      vendorCooldownUntil: (() => {
+        const end = cooldownEnd(account.lastVendorRemovedAt);
+        return end && end > new Date() ? end : null;
+      })(),
     });
   } catch (error) {
     logger.error({ err: error }, "Error fetching own vendor profile");
@@ -492,6 +514,19 @@ const becomeVendor = async (req, res) => {
       });
     }
 
+    const userSnap = await db.collection("users").doc(id).get();
+    const waitUntil = cooldownEnd(
+      userSnap.exists ? userSnap.data().lastVendorRemovedAt : null,
+    );
+    if (waitUntil && waitUntil > new Date()) {
+      const daysLeft = Math.ceil((waitUntil - new Date()) / 86400000);
+      return res.status(409).json({
+        code: "VENDOR_COOLDOWN",
+        daysLeft,
+        message: `You removed your vendor profile recently. You can become a vendor again in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`,
+      });
+    }
+
     // create() fails if a profile already exists, so two taps can't make two
     try {
       await db
@@ -520,7 +555,8 @@ const becomeVendor = async (req, res) => {
   } catch (error) {
     logger.error({ err: error }, "Error creating vendor profile");
     res.status(500).json({
-      message: "Unable to create your vendor profile right now. Please try again.",
+      message:
+        "Unable to create your vendor profile right now. Please try again.",
     });
   }
 };
@@ -545,6 +581,13 @@ const removeVendorProfile = async (req, res) => {
     }
 
     const refs = [];
+    // every picture this vendor ever uploaded, so Cloudinary is cleaned too
+    const profileData = profileSnap.data();
+    const imageUrls = [
+      profileData.profileImage,
+      ...(profileData.certificationImages || []),
+      ...(profileData.portfolioImages || []),
+    ];
     for (const name of [
       "products",
       "services",
@@ -552,7 +595,11 @@ const removeVendorProfile = async (req, res) => {
       "reviews",
     ]) {
       const snap = await db.collection(name).where("vendorId", "==", id).get();
-      snap.docs.forEach((d) => refs.push(d.ref));
+      snap.docs.forEach((d) => {
+        refs.push(d.ref);
+        const data = d.data();
+        imageUrls.push(data.imageUrl, ...(data.imageUrls || []));
+      });
     }
     // profile goes last: if anything fails midway, the user can simply retry
     refs.push(profileRef);
@@ -565,14 +612,32 @@ const removeVendorProfile = async (req, res) => {
 
     clearVendorTypeCache(id);
 
+    // start the wait before this person can become a vendor again
+    // (the removal already happened, so a failure here is logged, not fatal)
+    try {
+      await db
+        .collection("users")
+        .doc(id)
+        .update({
+          lastVendorRemovedAt: admin.firestore.Timestamp.fromDate(new Date()),
+        });
+    } catch (e) {
+      logger.error({ err: e }, "Could not record vendor removal time");
+    }
+
+    // only after the database is clean, so a failure never leaves broken links
+    const images = await deleteImages(imageUrls);
+
     res.status(200).json({
       message: "Your vendor profile has been removed.",
       deleted: refs.length,
+      imagesDeleted: images.attempted - images.failed,
     });
   } catch (error) {
     logger.error({ err: error }, "Error removing vendor profile");
     res.status(500).json({
-      message: "Unable to remove your vendor profile right now. Please try again.",
+      message:
+        "Unable to remove your vendor profile right now. Please try again.",
     });
   }
 };
@@ -584,7 +649,9 @@ const setVendorVerified = async (req, res) => {
     const { verified } = req.body || {};
 
     if (typeof verified !== "boolean") {
-      return res.status(400).json({ message: "verified must be true or false." });
+      return res
+        .status(400)
+        .json({ message: "verified must be true or false." });
     }
 
     const ref = db.collection("vendorProfiles").doc(id);
@@ -614,7 +681,9 @@ const setVendorVerified = async (req, res) => {
     });
   } catch (error) {
     logger.error({ err: error }, "Error updating vendor verification");
-    res.status(500).json({ message: "Unable to update verification right now." });
+    res
+      .status(500)
+      .json({ message: "Unable to update verification right now." });
   }
 };
 
